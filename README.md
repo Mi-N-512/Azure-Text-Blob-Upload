@@ -1,86 +1,109 @@
-# Cloud Text Blob Upload
+# Azure Text Blob Upload
 
-Accepts a data query parameter and uploads it as a uniquely named text blob.
+Uploads query-string text as a uniquely named private blob in the configured container.
 
-## Implemented behavior and limitations
+## Implemented behavior
 
-Accepts a data query parameter and uploads it as a uniquely named text blob.
+GET or POST `/api/DataToBlob?data=example` writes UTF-8 text to `file-<guid>.txt`; missing data returns 400. The container is created if absent. Existing container permissions are not changed.
 
-Requires storage credentials; original implementation enables blob public access. Live database/storage workflows were not exercised because external services and local credentials were not supplied.
+## Technology and structure
 
-## Technology and architecture
-
-- Language: C#.
-- Framework: Azure Functions v4.
-- Application type: HTTP-triggered cloud function.
-- Target framework(s): net6.0.
-- Build system: .NET SDK / MSBuild.
-
-The entry point and supporting classes implement the behavior directly; no separate backend is included.
+C# / .NET 8; Azure Functions v4. Build system: .NET SDK / MSBuild.
 
 Entry points: `FunctionToBlobStorage/Function1.cs`.
 
-## Important structure
+Project: `FunctionToBlobStorage/FunctionToBlobStorage.csproj`.
 
-- `FunctionToBlobStorage.sln`
-- `FunctionToBlobStorage/FunctionToBlobStorage.csproj`
+`host.json` configures the Functions host. The function source declares triggers and storage operations. `local.settings.example.json` is located beside the project; the real local settings file is ignored.
 
-## Prerequisites and setup
-
-Install a .NET SDK compatible with the target framework listed above.  Clone the repository and run commands from its root.
-
-### Restore dependencies
-
-```powershell
-dotnet restore "FunctionToBlobStorage/FunctionToBlobStorage.csproj"
-```
-
-Declared dependencies:
+Declared packages:
 
 - `Azure.Storage.Blobs` 12.21.2
-- `Microsoft.NET.Sdk.Functions` 4.4.1
 
-### Build
+- `Microsoft.NET.Sdk.Functions` 4.5.0
+
+## Prerequisites
+
+Install the .NET 8 SDK and restore the declared packages. For Functions, install Azure Functions Core Tools v4 compatible with .NET 8. Supply your own Azure Storage account and resource names. A general-purpose account supporting the required services is suitable; the connection string must permit resource creation and the documented data operations. No original account, subscription, endpoint or key is supplied.
+
+## Configure your own storage
+
+Run commands from the repository root. Copy the example, then edit only the ignored local file:
 
 ```powershell
+
+Copy-Item "FunctionToBlobStorage/local.settings.example.json" "FunctionToBlobStorage/local.settings.json"
+
+```
+
+The example deliberately leaves account-specific values empty:
+
+```json
+
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "",
+    "FUNCTIONS_WORKER_RUNTIME": "dotnet",
+    "BlobContainerName": "",
+    "FUNCTIONS_INPROC_NET8_ENABLED": "1"
+  }
+}
+
+```
+
+Set `Values.AzureWebJobsStorage` to your own connection string. Keep the supplied runtime settings. Set each resource-name field to a name you control.
+
+Required settings:
+
+- `AzureWebJobsStorage`
+
+- `FUNCTIONS_WORKER_RUNTIME`
+
+- `BlobContainerName`
+
+- `FUNCTIONS_INPROC_NET8_ENABLED`
+
+In Azure, configure these values as Function App application settings rather than deploying `local.settings.json`. Set `FUNCTIONS_EXTENSION_VERSION` to `~4` and select the .NET 8 stack. HTTP triggers require your own function key when hosted; send it in the `x-functions-key` header, not in source control. Local Core Tools normally disables key enforcement. Missing storage configuration prevents successful execution.
+
+These functions retain the in-process model. The .NET 8 runtime flag is included in the local example. Microsoft ends in-process model support on November 10, 2026; a future isolated-worker migration is required for continued support ([Microsoft runtime guidance](https://learn.microsoft.com/en-us/azure/azure-functions/functions-dotnet-class-library)).
+
+Resource names must satisfy the relevant Azure service rules. Choose lowercase container/share/queue names; table names use letters and numbers and start with a letter. Use a private blob container. No SQL database, migrations or external dataset is needed. The records or text described above are supplied through the forms or query parameters.
+
+For local Blob/Queue/Table or Durable storage, Azurite can be used with `UseDevelopmentStorage=true` while its required endpoints are running. This is a local emulator setting, not a cloud credential.
+
+## Install and build
+
+```powershell
+
+dotnet restore "FunctionToBlobStorage/FunctionToBlobStorage.csproj"
+
 dotnet build "FunctionToBlobStorage/FunctionToBlobStorage.csproj"
+
 ```
 
-### Tests
+## Test and run
 
-No automated test project is included. A successful build is not a functional test.
-
-### Run
+No automated test project is included, so there is no repository test-suite command. Compilation is checked with the build command above. For a manual functional check, start the app, submit synthetic data using the documented route, and inspect your own storage resource. Never test using credentials copied from someone else.
 
 ```powershell
-cd "FunctionToBlobStorage"
+
+Set-Location "FunctionToBlobStorage"
+
 func start
+
 ```
 
-## Environment and local configuration
+## Verification and current limitations
 
-- `AzureWebJobsStorage`: supply a local value.
+Verified on 2026-09-10: the .NET 8 build passed. The actual handler was invoked directly with a local test configuration. This does not verify the Functions host or a deployed endpoint.
 
-Copy `local.settings.example.json` to `local.settings.json` in the function project directory, then set your own `Values.AzureWebJobsStorage` and the worker runtime. Install Azure Functions Core Tools v4.
+Across the Azure projects, 22 local storage/configuration checks and 16 HTTP checks passed. Blob, Queue and Table operations used Azurite with a newly generated temporary test key; Files operations used a local protocol stub that checked the payload and signed test-account requests. No real Azure account or former third-party API was contacted. Live cloud permissions, deployment and Azure Files service behavior remain unverified.
 
-Configuration files: `FunctionToBlobStorage/local.settings.example.json`. Replace placeholder values locally; use environment variables for secret values. ASP.NET Core maps double underscores in environment variable names to nested configuration keys.
+Uses the legacy storage client supplied by the Functions dependencies. No blob browser, deletion UI or signed-download URL is implemented. Use a private container; existing public containers are not automatically made private.
 
-Example (PowerShell):
+## Security and excluded configuration
 
-```powershell
-$env:AzureWebJobsStorage = "REPLACE_WITH_LOCAL_CONFIGURATION"
-```
+Original third-party credentials, account identifiers and deployment-specific configuration are not supplied. Each user must configure resources they own. Local settings, publishing profiles, private certificates, build output and machine-specific files are ignored. Do not commit real connection strings or keys. Published commit history was scanned as well as staged files.
 
-## Database, datasets and external systems
-
-No external dataset or database is required; sample data is defined in source.
-
-Azure integration requires the configured storage account/resources. Storage functions and queue/table code create resources only where their source explicitly calls CreateIfNotExists. Azure Files shares must already exist. No production services were invoked during verification.
-
-## Verification
-
-Build passed but no meaningful tests exist. Verified on Windows on 2026-09-10 using the declared project files. No automated test suite was present; compilation alone does not prove runtime behavior.
-
-## Security and privacy
-
-Original Git metadata, build output, dependency caches, user settings, deployment profiles and private signing material are excluded. Machine-specific configuration, embedded credentials and personal identifiers were removed or replaced where present. Required source, designer resources, migrations and assets remain in their original relative structure except privacy-safe identifier substitutions and companion-test grouping. Populate local credentials through the configuration described above; never commit real secrets. The ignore rules exclude local secret files. Third-party frontend assets are retained where the pages depend on them and marked as vendored.
+This is a learning application. Web forms have no complete authentication/authorization workflow and some lack antiforgery enforcement; restrict access before exposing a deployment. Function demos accept data in query strings, which can be recorded in HTTP logs; use synthetic, non-sensitive test data. No production-hardening claim is made.

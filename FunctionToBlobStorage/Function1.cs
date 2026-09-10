@@ -28,17 +28,16 @@ namespace FunctionToBlobStorage
                 return new BadRequestObjectResult("Pass blob data in the query like this: ?data=yourText");
             }
 
-            string connectionString = Environment.GetEnvironmentVariable("AzureWebJobsStorage");
+            string connectionString = FunctionStorageSettings.Require("AzureWebJobsStorage");
 
             string blobName = $"file-{Guid.NewGuid()}.txt";
             try
             {
                 CloudStorageAccount storageAccount = CloudStorageAccount.Parse(connectionString);
                 CloudBlobClient blobClient = storageAccount.CreateCloudBlobClient();
-                                                                                //Your name of container
-                CloudBlobContainer container = blobClient.GetContainerReference("Projectcontainertest");
+                                                                                // Use the owner-configured container.
+                CloudBlobContainer container = blobClient.GetContainerReference(FunctionStorageSettings.Require("BlobContainerName"));
                 await container.CreateIfNotExistsAsync();
-                container.SetPermissionsAsync(new BlobContainerPermissions { PublicAccess = BlobContainerPublicAccessType.Blob });
 
                 CloudBlockBlob blockBlob = container.GetBlockBlobReference(blobName);
                 using(MemoryStream ms = new MemoryStream())
